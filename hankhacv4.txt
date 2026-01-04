@@ -1,0 +1,218 @@
+-- Biến Global điều khiển (Mặc định bật FastAttack như bạn muốn)
+_G.FastAttack = true
+_G.KillTrial = false
+_G.UseSkill = false
+
+-------------------------------------------------------------------
+-- THƯ VIỆN UI: REDZ LIB (NHẸ NHẤT CHO DELTA/ANDROID)
+-------------------------------------------------------------------
+local Library = loadstring(game:HttpGet("https://raw.githubusercontent.com/REDzHUB/RedzLibV2/main/redzlibv2"))()
+
+local Window = Library:MakeWindow({
+  Title = "Han Khac Hub | Delta Mobile",
+  SubTitle = "Blox Fruits",
+  SaveFolder = "HanKhacConfig"
+})
+
+local MainTab = Window:MakeTab({"Main Farm", "swords"})
+local TeleportTab = Window:MakeTab({"Teleport", "map"})
+
+-------------------------------------------------------------------
+-- MENU CHỨC NĂNG
+-------------------------------------------------------------------
+
+-- 1. Fast Attack Toggle
+MainTab:AddToggle({
+  Name = "Fast Attack (No Delay)",
+  Default = true, -- Mặc định bật
+  Callback = function(Value)
+    _G.FastAttack = Value
+  end
+})
+
+-- 2. Kill Trial Toggle
+MainTab:AddToggle({
+  Name = "Auto Kill Player Trial",
+  Default = false,
+  Callback = function(Value)
+    _G.KillTrial = Value
+  end
+})
+
+-- 3. Use Skill Toggle
+MainTab:AddToggle({
+  Name = "Auto Use Skill (Z, X)",
+  Default = false,
+  Callback = function(Value)
+    _G.UseSkill = Value
+  end
+})
+
+-- 4. Teleport Great Tree
+TeleportTab:AddButton({
+  Name = "Teleport Great Tree",
+  Callback = function()
+    local Player = game.Players.LocalPlayer
+    if Player.Character and Player.Character:FindFirstChild("HumanoidRootPart") then
+        local GreatTreePos = Vector3.new(28282, 14891, 102) 
+        Player.Character.HumanoidRootPart.CFrame = CFrame.new(GreatTreePos)
+    end
+  end
+})
+
+-------------------------------------------------------------------
+-- LOGIC KILL TRIAL (Tự viết thêm theo yêu cầu)
+-------------------------------------------------------------------
+local Players = game:GetService("Players")
+local Player = Players.LocalPlayer
+
+task.spawn(function()
+    while task.wait(1) do
+        if _G.KillTrial then
+            pcall(function()
+                for _, v in pairs(Players:GetPlayers()) do
+                    if v ~= Player and v.Character and v.Character:FindFirstChild("HumanoidRootPart") then
+                        -- Kiểm tra vị trí (Trial thường ở trên cao Y > 2000)
+                        if v.Character.HumanoidRootPart.Position.Y > 2000 and v.Character.Humanoid.Health > 0 then
+                            
+                            -- Cầm Melee
+                            for _, tool in pairs(Player.Backpack:GetChildren()) do
+                                if tool:IsA("Tool") and (tool.ToolTip == "Melee") then
+                                    Player.Character.Humanoid:EquipTool(tool)
+                                end
+                            end
+
+                            -- Bay tới
+                            Player.Character.HumanoidRootPart.CFrame = v.Character.HumanoidRootPart.CFrame * CFrame.new(0, 0, 3)
+                            
+                            -- Spam Skill
+                            if _G.UseSkill then
+                                local vim = game:GetService("VirtualInputManager")
+                                vim:SendKeyEvent(true, "Z", false, game)
+                                task.wait(0.1)
+                                vim:SendKeyEvent(true, "X", false, game)
+                            end
+                        end
+                    end
+                end
+            end)
+        end
+    end
+end)
+
+-------------------------------------------------------------------
+-- FAST ATTACK CỦA BẠN (GIỮ NGUYÊN 100%)
+-------------------------------------------------------------------
+
+-- Tôi đặt code của bạn vào trong spawn để nó chạy song song với Menu
+task.spawn(function()
+    -- BẮT ĐẦU CODE CỦA BẠN
+    if _G.FastAttack then
+        local _ENV = (getgenv or getrenv or getfenv)()
+    
+        local function SafeWaitForChild(parent, childName)
+            local success, result = pcall(function()
+                return parent:WaitForChild(childName)
+            end)
+            if not success or not result then
+                warn("noooooo: " .. childName)
+            end
+            return result
+        end
+    
+        local function WaitChilds(path, ...)
+            local last = path
+            for _, child in {...} do
+                last = last:FindFirstChild(child) or SafeWaitForChild(last, child)
+                if not last then break end
+            end
+            return last
+        end
+    
+        local VirtualInputManager = game:GetService("VirtualInputManager")
+        local CollectionService = game:GetService("CollectionService")
+        local ReplicatedStorage = game:GetService("ReplicatedStorage")
+        local TeleportService = game:GetService("TeleportService")
+        local RunService = game:GetService("RunService")
+        local Players = game:GetService("Players")
+        local Player = Players.LocalPlayer
+    
+        if not Player then
+            warn("Không tìm thấy người chơi cục bộ.")
+            return
+        end
+    
+        local Remotes = SafeWaitForChild(ReplicatedStorage, "Modules")
+        local Net = SafeWaitForChild(Remotes, "Net")
+        local RegisterAttack = WaitChilds(Net, "RE/RegisterAttack")
+        local RegisterHit = WaitChilds(Net, "RE/RegisterHit")
+    
+        if not RegisterAttack or not RegisterHit then
+            warn("Không tìm thấy Remote Events.")
+            return
+        end
+    
+        local FastAttack = {
+            Distance = 250,
+            attackMobs = true,
+            attackPlayers = true
+        }
+    
+        local function IsAlive(character)
+            return character and character:FindFirstChild("Humanoid") and character.Humanoid.Health > 0
+        end
+    
+        local function ProcessEnemies(OthersEnemies, Folder)
+            local BasePart = nil
+            if not Folder then return end
+            for _, Enemy in pairs(Folder:GetChildren()) do
+                local Head = Enemy:FindFirstChild("Head")
+                if Head and IsAlive(Enemy) and Player:DistanceFromCharacter(Head.Position) < FastAttack.Distance then
+                    if Enemy ~= Player.Character then
+                        table.insert(OthersEnemies, { Enemy, Head })
+                        BasePart = Head
+                    end
+                end
+            end
+            return BasePart
+        end
+    
+        function FastAttack:Attack(BasePart, OthersEnemies)
+            if not BasePart or #OthersEnemies == 0 then return end
+            RegisterAttack:FireServer(0)
+            RegisterHit:FireServer(BasePart, OthersEnemies)
+        end
+    
+        function FastAttack:AttackNearest()
+            local OthersEnemies = {}
+            local Enemies = workspace:FindFirstChild("Enemies")
+            local Characters = workspace:FindFirstChild("Characters")
+            
+            local Part1 = ProcessEnemies(OthersEnemies, Enemies)
+            local Part2 = ProcessEnemies(OthersEnemies, Characters)
+            
+            if #OthersEnemies > 0 then
+                self:Attack(Part1 or Part2, OthersEnemies)
+            else
+                task.wait(0)
+            end
+        end
+    
+        task.spawn(function()
+            while task.wait(0) do
+                -- Code của bạn kiểm tra _G.FastAttack bên trong vòng lặp
+                -- Nên việc bật tắt nút trên Menu sẽ hoạt động!
+                if _G.FastAttack then
+                    local Character = Player.Character
+                    if IsAlive(Character) then
+                        local Equipped = Character:FindFirstChildOfClass("Tool")
+                        if Equipped and Equipped.ToolTip ~= "Gun" then
+                            FastAttack:AttackNearest()
+                        end
+                    end
+                end
+            end
+        end)
+    end
+    -- KẾT THÚC CODE CỦA BẠN
+end)
